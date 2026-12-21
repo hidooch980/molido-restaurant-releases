@@ -1,0 +1,67 @@
+name: Publish v1.2.1 (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installer artifact from source run
+        uses: actions/download-artifact@v4
+        with:
+          name: molido-restaurant-windows
+          path: dist
+          repository: hidooch980/MOLIDO_RESTAURANT_CAFE
+          run-id: 50721545709
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify assets
+        run: |
+          ls -l dist
+          test -f dist/molido-restaurant-setup-1.2.1.exe
+          test -f dist/latest.yml
+          test -f dist/molido-restaurant-setup-1.2.1.exe.blockmap
+          test "$(stat -c%s dist/molido-restaurant-setup-1.2.1.exe)" = "132062622"
+          test "$(stat -c%s dist/latest.yml)" = "363"
+          test "$(stat -c%s dist/molido-restaurant-setup-1.2.1.exe.blockmap)" = "136650"
+          echo "e9b02b68d8bbc14f60e7b080098d95bc47b5bdf1342112f8bfa6fbe5b4af53cb  dist/molido-restaurant-setup-1.2.1.exe" | sha256sum -c -
+          cat dist/latest.yml
+          grep -q "1.2.1" dist/latest.yml
+
+      - name: Publish release v1.2.1
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2.1
+          name: MOLIDO Restaurant 1.2.1
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/molido-restaurant-setup-1.2.1.exe
+            dist/latest.yml
+            dist/molido-restaurant-setup-1.2.1.exe.blockmap
+          body: |
+            ## MOLIDO Restaurant نسخه ۱.۲.۱
+
+            نصب‌کنندهٔ MOLIDO Restaurant & Cafe برای ویندوز.
+
+            ### ویرایش‌ها
+
+            - پایه (Base)
+            - حرفه‌ای (Pro)
+            - سازمانی (Enterprise)
+
+            ### نصب
+
+            فایل `molido-restaurant-setup-1.2.1.exe` را از بخش Assets همین صفحه دانلود و اجرا کنید.
+
+            ### به‌روزرسانی خودکار
+
+            این انتشار شامل فایل‌های `latest.yml` و `molido-restaurant-setup-1.2.1.exe.blockmap` است تا به‌روزرسانی خودکار درون‌برنامه‌ای کار کند؛ این فایل‌ها را جداگانه دانلود نکنید.
+
+            ### توجه مهم دربارهٔ هشدار ویندوز
+
+            این نصب‌کننده در حال حاضر امضای دیجیتال ندارد؛ به همین دلیل ممکن است Windows SmartScreen هنگام اجرا هشدار «Windows protected your PC» نمایش دهد. اگر فایل را از همین صفحهٔ رسمی انتشار دریافت کرده‌اید، روی More info و سپس Run anyway کلیک کنید تا نصب ادامه پیدا کند.
