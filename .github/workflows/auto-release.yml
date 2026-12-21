@@ -126,7 +126,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --filter @molido/db exec prisma generate
           pnpm --filter @molido/db exec prisma migrate deploy
-          printf 'DATABASE_URL=%s\nJWT_SECRET=%s\nNODE_ENV=test\nRATE_LIMIT_PER_MINUTE=100000\nAUTH_RATE_LIMIT_PER_MINUTE=10000\n' "$DATABASE_URL" "$JWT_SECRET" > .env
+          printf 'DATABASE_URL=%s\nJWT_SECRET=%s\nNODE_ENV=test\nRATE_LIMIT_PER_MINUTE=100000\nAUTH_RATE_LIMIT_PER_MINUTE=10000\n' "$DATABASE_URL" "$JWT_SECRET" | tee .env > .env.test
           pnpm typecheck
           pnpm build
           pnpm --filter @molido/contracts test
