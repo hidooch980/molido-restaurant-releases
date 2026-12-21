@@ -132,7 +132,7 @@ jobs:
           pnpm --filter @molido/contracts test
           pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium
           pnpm --filter @molido/api test
-          cd desktop && npm install --no-audit --no-fund && npm test
+          cd desktop && npm install --ignore-scripts --no-audit --no-fund && npm test
 
   build-publish:
     name: Build installer and publish release
