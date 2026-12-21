@@ -1,0 +1,258 @@
+name: Auto release MOLIDO Restaurant
+
+# Fully automatic release pipeline.
+# Source stays PRIVATE (hidooch980/MOLIDO_RESTAURANT_CAFE). This public
+# releases repo only builds and publishes the installer, so GitHub Actions
+# minutes are free and the private-repo billing limit does not block builds.
+# One-time setup (owner only, never in chat): add repo secret SOURCE_TOKEN =
+# fine-grained PAT with Contents: Read-only on MOLIDO_RESTAURANT_CAFE only.
+# No pull_request trigger: secrets must never reach fork code.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even if source did not change"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Check source and run tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: molido
+          POSTGRES_PASSWORD: molido_ci_only
+          POSTGRES_DB: molido_test
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U molido -d molido_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      version: ${{ steps.decide.outputs.version }}
+      source_sha: ${{ steps.decide.outputs.source_sha }}
+    env:
+      DATABASE_URL: postgresql://molido:molido_ci_only@localhost:5433/molido_test?schema=public
+      JWT_SECRET: ci-only-secret-at-least-32-characters-long
+      NODE_ENV: test
+      CHECKPOINT_DISABLE: "1"
+      RATE_LIMIT_PER_MINUTE: "100000"
+      AUTH_RATE_LIMIT_PER_MINUTE: "10000"
+    steps:
+      - name: Checkout releases repo
+        uses: actions/checkout@v4
+        with:
+          path: releases
+
+      - name: Check SOURCE_TOKEN presence
+        id: secret
+        env:
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        run: |
+          if [ -n "$SOURCE_TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT";
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "::error::Secret SOURCE_TOKEN is not set. Owner one-time setup: fine-grained PAT, Contents read-only on MOLIDO_RESTAURANT_CAFE, saved as Actions secret SOURCE_TOKEN in this repo."
+            exit 1
+          else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Checkout private source (read-only token)
+        if: steps.secret.outputs.present == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: hidooch980/MOLIDO_RESTAURANT_CAFE
+          ref: main
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Decide whether to build and which version
+        id: decide
+        if: steps.secret.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          cd source
+          SHA="$(git rev-parse HEAD)"
+          SRC_VERSION="$(node -p "require('./desktop/package.json').version")"
+          cd ../releases
+          LAST_SHA="$(node -p "try{require('./.release-state.json').lastBuiltSha||''}catch(e){''}")"
+          LATEST_TAG="$(gh release view --json tagName -q .tagName 2>/dev/null || echo v0.0.0)"
+          LATEST_VERSION="${LATEST_TAG#v}"
+          VERSION="$(node -e "
+            const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i]}return 0};
+            const src='$SRC_VERSION', latest='$LATEST_VERSION';
+            if (cmp(src, latest) > 0) console.log(src);
+            else { const p=latest.split('.').map(Number); p[2]++; console.log(p.join('.')); }
+          ")"
+          BUILD=false
+          if [ "$SHA" != "$LAST_SHA" ] || [ "$FORCE" = "true" ]; then BUILD=true; fi
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Source changed: $([ "$SHA" != "$LAST_SHA" ] && echo yes || echo no); next version: $VERSION; build: $BUILD"
+
+      - name: Skip notice when secret is missing (scheduled run)
+        if: steps.secret.outputs.present != 'true'
+        run: echo "::warning::SOURCE_TOKEN secret not set yet; automatic release is waiting for the one-time owner setup. Nothing was built or published."
+
+      - uses: pnpm/action-setup@v4
+        if: steps.decide.outputs.build == 'true'
+        with: { version: 9.15.9 }
+      - uses: actions/setup-node@v4
+        if: steps.decide.outputs.build == 'true'
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: source/pnpm-lock.yaml }
+
+      - name: Install, typecheck, contracts and API tests
+        if: steps.decide.outputs.build == 'true'
+        working-directory: source
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @molido/db exec prisma generate
+          pnpm --filter @molido/db exec prisma migrate deploy
+          printf 'DATABASE_URL=%s\nJWT_SECRET=%s\nNODE_ENV=test\nRATE_LIMIT_PER_MINUTE=100000\nAUTH_RATE_LIMIT_PER_MINUTE=10000\n' "$DATABASE_URL" "$JWT_SECRET" > .env.test
+          pnpm typecheck
+          pnpm build
+          pnpm --filter @molido/contracts test
+          pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium
+          pnpm --filter @molido/api test
+          cd desktop && npm install --no-audit --no-fund && npm test
+
+  build-publish:
+    name: Build installer and publish release
+    needs: verify
+    if: needs.verify.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      CHECKPOINT_DISABLE: "1"
+      VERSION: ${{ needs.verify.outputs.version }}
+      SOURCE_SHA: ${{ needs.verify.outputs.source_sha }}
+    steps:
+      - name: Checkout releases repo
+        uses: actions/checkout@v4
+        with:
+          path: releases
+
+      - name: Checkout private source (read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: hidooch980/MOLIDO_RESTAURANT_CAFE
+          ref: ${{ needs.verify.outputs.source_sha }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.15.9 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: source/pnpm-lock.yaml }
+
+      - name: Stamp release version
+        shell: pwsh
+        run: |
+          node -e "const fs=require('fs');const p='source/desktop/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.env.VERSION;fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n')"
+          Write-Host "Building version $env:VERSION"
+
+      - name: Install workspace dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+
+      - name: Download PostgreSQL 16 Windows binaries (EDB, checksum-verified)
+        shell: pwsh
+        run: |
+          $url = "https://get.enterprisedb.com/postgresql/postgresql-16.15-1-windows-x64-binaries.zip"
+          $zip = Join-Path $env:RUNNER_TEMP "pgsql.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $expected = "25e6fcdfb8caec38691bf461125e7564508760666f7b8e5dc6a5f0818f58f81e"
+          $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          if ($actual -ne $expected) { throw "PostgreSQL zip SHA256 mismatch" }
+          $extract = Join-Path $env:RUNNER_TEMP "pgsql-extract"
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          $dest = "source\desktop\build\pgsql"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          foreach ($dir in @("bin", "lib", "share")) {
+            Copy-Item -Recurse -Force (Join-Path $extract "pgsql\$dir") (Join-Path $dest $dir)
+          }
+          if (-not (Test-Path (Join-Path $dest "bin\postgres.exe"))) { throw "postgres.exe missing" }
+
+      - name: Build unsigned NSIS installer (auto-update assets)
+        working-directory: source/desktop
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist
+
+      - name: Verify exe, latest.yml and blockmap
+        shell: pwsh
+        run: |
+          $exe = "source\desktop\release\molido-restaurant-setup-$env:VERSION.exe"
+          if (-not (Test-Path $exe)) { throw "Installer exe not produced" }
+          if (-not (Test-Path "source\desktop\release\latest.yml")) { throw "latest.yml not produced" }
+          if (-not (Test-Path "$exe.blockmap")) { throw "blockmap not produced" }
+          $latest = Get-Content "source\desktop\release\latest.yml" -Raw
+          if ($latest -notmatch [regex]::Escape($env:VERSION)) { throw "latest.yml version mismatch" }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          "EXE_SHA256=$hash" | Out-File -Append $env:GITHUB_ENV
+          Write-Host "Installer ready: $exe SHA256=$hash"
+
+      - name: Publish GitHub release with auto-update assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          # مولیدو رستوران و کافه $env:VERSION
+
+          نصب ویندوزی مولیدو رستوران: صندوق، آشپزخانه، انبار و بهای تمام‌شده، حسابداری، منوی QR و باشگاه مشتریان؛ فارسی و راست‌چین، در سه نسخه پایه، حرفه‌ای و سازمانی.
+
+          - دانلود: molido-restaurant-setup-$env:VERSION.exe
+          - SHA256: $env:EXE_SHA256
+          - به‌روزرسانی خودکار فعال است؛ برنامه نسخه تازه را بررسی می‌کند و با تأیید شما دانلود و نصب می‌کند.
+          - نصاب فعلاً بدون امضای دیجیتال است؛ اگر ویندوز هشدار SmartScreen نشان داد، More info و سپس Run anyway را بزنید.
+          "@
+          $notes | Out-File -Encoding utf8 release-notes.md
+          gh release create "v$env:VERSION" `
+            "source\desktop\release\molido-restaurant-setup-$env:VERSION.exe" `
+            "source\desktop\release\molido-restaurant-setup-$env:VERSION.exe.blockmap" `
+            "source\desktop\release\latest.yml" `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --title "MOLIDO Restaurant $env:VERSION" `
+            --notes-file release-notes.md `
+            --latest
+
+      - name: Update website download button and release state
+        shell: pwsh
+        run: |
+          node -e "
+            const fs=require('fs');
+            const v=process.env.VERSION;
+            const url='https://github.com/hidooch980/molido-restaurant-releases/releases/download/v'+v+'/molido-restaurant-setup-'+v+'.exe';
+            let html=fs.readFileSync('releases/docs/index.html','utf8');
+            html=html.replace(/https:\/\/github\.com\/hidooch980\/molido-restaurant-releases\/releases\/download\/v[0-9.]+\/molido-restaurant-setup-[0-9.]+\.exe/g, url);
+            const fa=v.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+            html=html.replace(/دانلود مستقیم نسخه [۰-۹.]+ ویندوز/g, 'دانلود مستقیم نسخه '+fa+' ویندوز');
+            fs.writeFileSync('releases/docs/index.html', html);
+            fs.writeFileSync('releases/.release-state.json', JSON.stringify({lastBuiltSha:process.env.SOURCE_SHA,lastVersion:v},null,2)+'\n');
+          "
+          cd releases
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/index.html .release-state.json
+          git commit -m "Release $env:VERSION: direct download link and state"
+          git push
