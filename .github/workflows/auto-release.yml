@@ -17,6 +17,10 @@ on:
         description: "Build even if source did not change"
         type: boolean
         default: false
+      guide:
+        description: "Only regenerate the guide for the latest release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -247,6 +251,8 @@ jobs:
           html=html.replace(/https:\/\/github\.com\/hidooch980\/molido-restaurant-releases\/releases\/download\/v[0-9.]+\/molido-restaurant-setup-[0-9.]+\.exe/g, url);
           const fa=v.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
           html=html.replace(/دانلود مستقیم نسخه [۰-۹.]+ ویندوز/g, 'دانلود مستقیم نسخه '+fa+' ویندوز');
+          let seen=0;
+          html=html.replace(/نسخه عمومی فعلی: [۰-۹.]+/g, (m)=>{ seen++; return seen===2 ? 'نسخه عمومی فعلی: '+fa : m; });
           fs.writeFileSync('releases/docs/index.html', html);
           fs.writeFileSync('releases/.release-state.json', JSON.stringify({lastBuiltSha:process.env.SOURCE_SHA, version:v}, null, 2)+'\n');
           "
@@ -255,4 +261,111 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/index.html .release-state.json
           git commit -m "Release $env:VERSION: direct download link and state"
+          git push
+
+  guide:
+    name: Regenerate guide with real screenshots and publish on website
+    needs: [verify, build-publish]
+    if: >-
+      always() && needs.verify.result == 'success' &&
+      ((needs.verify.outputs.build == 'true' && needs.build-publish.result == 'success') ||
+       inputs.guide == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: molido
+          POSTGRES_PASSWORD: molido_ci_only
+          POSTGRES_DB: molido_guide
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U molido -d molido_guide"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://molido:molido_ci_only@localhost:5433/molido_guide?schema=public
+      JWT_SECRET: ci-only-secret-at-least-32-characters-long
+      NODE_ENV: development
+      CHECKPOINT_DISABLE: "1"
+      RATE_LIMIT_PER_MINUTE: "100000"
+      AUTH_RATE_LIMIT_PER_MINUTE: "10000"
+      SCHEDULER_ENABLED: "false"
+    steps:
+      - name: Checkout releases repo
+        uses: actions/checkout@v4
+        with:
+          path: releases
+
+      - name: Checkout private source (read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: hidooch980/MOLIDO_RESTAURANT_CAFE
+          ref: main
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Resolve guide version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.verify.outputs.build }}
+          BUILD_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$BUILD" = "true" ]; then VERSION="$BUILD_VERSION";
+          else VERSION="$(gh release view --repo hidooch980/molido-restaurant-releases --json tagName -q .tagName)"; VERSION="${VERSION#v}"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Guide version: $VERSION"
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.15.9 }
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: source/pnpm-lock.yaml }
+
+      - name: Install, migrate, seed disposable database
+        working-directory: source
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --filter @molido/db exec prisma generate
+          pnpm --filter @molido/db exec prisma migrate deploy
+          (cd packages/db && ./node_modules/.bin/tsx prisma/seed.ts > /tmp/seed.log 2>&1)
+          pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium
+
+      - name: Run app and capture real screenshots, build guide HTML and PDF
+        env:
+          GUIDE_VERSION: ${{ steps.ver.outputs.version }}
+          GUIDE_CAPTURE: "1"
+        run: |
+          set -euo pipefail
+          export GUIDE_SHOTS_DIR="$PWD/guide-shots"
+          export GUIDE_OUT_DIR="$PWD/releases/docs"
+          GUIDE_PASSWORD="$(grep -o "hashPassword('[^']*')" source/packages/db/prisma/seed.ts | sed "s/hashPassword('//;s/')//")"
+          echo "::add-mask::$GUIDE_PASSWORD"
+          export GUIDE_PASSWORD
+          (cd source/apps/api && API_PORT=3001 ./node_modules/.bin/tsx src/server.ts > /tmp/api.log 2>&1 &)
+          (cd source/apps/pos && POS_PORT=3010 ./node_modules/.bin/tsx src/server.ts > /tmp/pos.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3010/ > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:3010/ > /dev/null
+          sleep 5
+          mkdir -p source/scripts/guide
+          cp releases/guide/capture.mjs releases/guide/generate-guide.mjs releases/guide/guide-template.html source/scripts/guide/
+          cd source
+          node scripts/guide/generate-guide.mjs
+          ls -la "$GUIDE_OUT_DIR"/molido-restaurant-guide-fa.html "$GUIDE_OUT_DIR"/molido-restaurant-guide-fa.pdf
+
+      - name: Publish guide on website
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd releases
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/molido-restaurant-guide-fa.html docs/molido-restaurant-guide-fa.pdf
+          if git diff --cached --quiet; then echo "Guide unchanged"; exit 0; fi
+          git commit -m "Guide: update to $VERSION with real screenshots"
           git push
