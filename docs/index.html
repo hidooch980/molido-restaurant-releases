@@ -43,6 +43,14 @@ footer{text-align:center;color:#a99a7a;padding:0 18px 36px;font-size:.9rem}/* MO
 </ul>
 <div class="price">پایه ۹٫۹ · حرفه‌ای ۱۹٫۹ · سازمانی ۳۹٫۹ میلیون تومان (مجوز دائمی، پشتیبانی سال اول رایگان)</div>
 <a class="btn" href="https://github.com/hidooch980/molido-releases/releases/download/installer-v1/molido-store-smart-setup.exe">دانلود مولیدو فروشگاه — نصاب مشترک هوشمند</a> <a class="btn" style="margin-top:10px;background:#fff;color:var(--teal-dark);border:2px solid var(--teal)" href="https://github.com/hidooch980/molido-releases/releases/download/v2.17.0/molido-store-setup-2.17.0.exe">دانلود مستقیم نسخه اصلی (ویندوز ۱۰+) — ۲.۱۷.۰</a> <a class="btn" style="margin-top:10px;background:#fff;color:var(--teal-dark);border:2px solid var(--teal)" href="https://hidooch980.github.io/molido-releases/molido-store-guide-fa.html">راهنمای آنلاین مولیدو فروشگاه</a> <a class="btn" style="margin-top:10px;background:#fff;color:var(--teal-dark);border:2px solid var(--teal)" href="https://hidooch980.github.io/molido-releases/molido-store-guide-fa.pdf">نسخه PDF راهنمای فروشگاه</a> <a class="btn" style="margin-top:10px;background:#fff;color:var(--teal-dark);border:2px dashed var(--teal)" href="https://github.com/hidooch980/molido-releases/releases/download/v2.13.0-win7.1/molido-store-win7-setup-2.13.0-win7.1.exe">دانلود نسخه ویندوز ۷ — ۲٫۱۳٫۰-win7.1</a><br><small>نصاب مشترک هوشمند خودش ویندوز را تشخیص می‌دهد و نسخه درست را دانلود می‌کند؛ برای نصب با آن اینترنت لازم است. دکمه‌های مستقیم برای نصب آفلاین‌اند.</small>
+
+<div style="margin-top:16px;border:2px dashed var(--teal);border-radius:14px;padding:16px;text-align:right">
+<h3 style="margin:0 0 8px">ابزار بازنشانی داده مولیدو فروشگاه</h3>
+<p style="margin:0 0 10px;line-height:1.9">ایمیل و رمز ورود را کامل فراموش کرده‌ای و می‌خواهی روی همان کامپیوتر از اول ثبت‌نام کنی؟ این ابزار کوچک اول از همه داده فعلی روی دسکتاپ پشتیبان می‌گیرد و بررسی می‌کند، بعد داده محلی را پاک می‌کند تا صفحه ثبت‌نام تازه بیاید. خود برنامه حذف نمی‌شود، اینترنت لازم نیست و هیچ داده‌ای جایی فرستاده نمی‌شود. فقط وقتی از پاک‌شدن داده و شروع تازه مطمئنی اجراش کن؛ پشتیبان روی دسکتاپ خصوصی بماند.</p>
+<a class="btn" style="background:#fff;color:var(--teal-dark);border:2px dashed var(--teal)" href="https://molido.ir/downloads/molido-store-reset-data.exe" download>⬇ دانلود ابزار بازنشانی (۱۳۸ کیلوبایت)</a>
+<a class="btn" style="margin-top:10px;background:#fff;color:var(--teal-dark);border:2px solid var(--teal)" href="https://molido.ir/downloads/molido-store-reset-data-fa.md">راهنمای فارسی بازنشانی</a>
+<p style="margin:10px 0 0;font-size:.78rem;opacity:.75;direction:ltr;text-align:left">SHA256: f4deb04c15b288a1fde65993b21d653cd895effc24ca2a979327f5e39e23ed85</p>
+</div>
 <p style="margin-top:10px">نسخه ویندوز ۷ فقط برای ویندوز ۷ است؛ نسخه اصلی مولیدو فروشگاه به ویندوز ۱۰ یا بالاتر نیاز دارد.</p>
 </section>
 <section class="card">
@@ -114,6 +122,7 @@ footer{text-align:center;color:#a99a7a;padding:0 18px 36px;font-size:.9rem}/* MO
 'use strict';
 var LINKS={
  store:'https://github.com/hidooch980/molido-releases/releases/download/v2.17.0/molido-store-setup-2.17.0.exe',
+ reset:'https://molido.ir/downloads/molido-store-reset-data.exe',
  win7:'https://github.com/hidooch980/molido-releases/releases/download/v2.13.0-win7.1/molido-store-win7-setup-2.13.0-win7.1.exe',
  smart:'https://github.com/hidooch980/molido-releases/releases/download/installer-v1/molido-store-smart-setup.exe',
  rest:'https://github.com/hidooch980/molido-restaurant-releases/releases/download/v1.2.15/molido-restaurant-setup-1.2.15.exe',
@@ -160,6 +169,7 @@ var KB=[
 {id:'offline',keys:['آفلاین','اینترنت','بدون اینترنت','قطع اینترنت'],answer:'مولیدو فروشگاه فارسی و راست‌چین است و آفلاین روی یک کامپیوتر هم کار می‌کند؛ برای فروش روزانه به اینترنت وابسته نیستی.'},
 {id:'update',keys:['آپدیت','به روزرسانی','بروزرسانی','نسخه جدید','آپدیت خودکار'],answer:'نسخه اصلی فروشگاه و رستوران به‌روزرسانی خودکار دارند: نسخه جدید بررسی می‌شود و با تأیید خودت (و گرفتن بکاپ) نصب می‌شود. فقط نسخه ویندوز ۷ آپدیت خودکار ندارد و به‌روزرسانی‌اش دستی است.'},
 {id:'trial',keys:['آزمایشی','دمو','تست','رایگان','trial'],answer:'مولیدو رستوران یک دوره آزمایشی اختیاری و یک‌باره ۱۴ روزه نسخه حرفه‌ای داخل برنامه دارد. برای فروشگاه، راهنمای تصویری کامل را ببین تا همه بخش‌ها را قبل از خرید بشناسی؛ اگر باز هم مطمئن نیستی، سؤالت را برای پشتیبانی آماده می‌کنم.',links:[['راهنمای فروشگاه',LINKS.storeGuide],['دانلود رستوران',LINKS.rest]],support:true},
+{id:'reset-data',keys:['بازنشانی','رمز را فراموش','ایمیل را فراموش','فراموش کردم','از اول ثبت نام','پاک کردن داده'],answer:'ابزار بازنشانی داده مولیدو فروشگاه را از دکمه زیر بگیر و روی همان کامپیوتر اجرا کن. اول روی دسکتاپ از همه داده پشتیبان می‌گیرد و بررسی می‌کند، بعد داده محلی را پاک می‌کند تا از اول ثبت‌نام کنی؛ خود برنامه حذف نمی‌شود و اینترنت لازم نیست. فقط وقتی از شروع تازه مطمئنی اجراش کن.',links:[['دانلود ابزار بازنشانی',LINKS.reset]]},
 {id:'buy',keys:['خرید','چطور بخرم','سفارش','پرداخت','فاکتور'],answer:'قیمت‌ها و دانلود همین‌جا مشخص است، اما مسیر رسمی ثبت سفارش و پرداخت هنوز در حال نهایی‌شدن است و نمی‌خواهم شماره یا لینک ساختگی بدهم. سؤالت را به‌صورت متن آماده پشتیبانی درمی‌آورم تا با یک کپی بفرستی.',support:true},
 {id:'support',keys:['پشتیبانی','تماس','شماره','تلفن','آدرس','ایمیل','مشاوره'],answer:'مسیر رسمی تماس هنوز نهایی نشده و شماره ساختگی نمی‌دهم. اما سؤالت را همین حالا به متن آماده پشتیبانی تبدیل می‌کنم؛ دکمه کپی را بزن و متن را نگه دار تا از مسیر رسمی بفرستی.',support:true},
 {id:'features-store',keys:['امکانات فروشگاه','فروشگاه چه','سوپرمارکت','انبار','حسابداری','باشگاه مشتری'],answer:'مولیدو فروشگاه برای سوپرمارکت و فروشگاه‌هاست: صندوق سریع و بارکد، انبار و انبارگردانی، تاریخ انقضا و سفارش خرید، خرید و تأمین‌کننده، حسابداری و گزارش مدیر، باشگاه مشتریان با کارت دیجیتال و امتیاز وفاداری، برنامه مشتریان و تحویل. برای صنف‌های دیگر هم قالب‌های چندصنفی دارد. جزئیات کامل در راهنماست.',links:[['راهنمای فروشگاه',LINKS.storeGuide],['دانلود فروشگاه',LINKS.store]]},
