@@ -17,6 +17,10 @@ on:
         description: "Build even if source did not change"
         type: boolean
         default: false
+      guide:
+        description: "Only regenerate the guide for the latest release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -65,7 +69,7 @@ jobs:
         run: |
           if [ -n "$SOURCE_TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT";
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "::error::Secret SOURCE_TOKEN is not set. Owner one-time setup: fine-grained PAT, Contents read-only on MOLIDO_RESTAURANT_CAFE, saved as Actions secret SOURCE_TOKEN in this repo."
+            echo "::error::Secret SOURCE_TOKEN is not set. Owner one-time setup: fine-grained PAT, Contents read-only on MOLIDO_RESTAURANT_CAFE, saved as SOURCE_TOKEN in this repo."
             exit 1
           else echo "present=false" >> "$GITHUB_OUTPUT"; fi
 
@@ -95,7 +99,7 @@ jobs:
           LATEST_TAG="$(gh release view --json tagName -q .tagName 2>/dev/null || echo v0.0.0)"
           LATEST_VERSION="${LATEST_TAG#v}"
           VERSION="$(node -e "
-            const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i]}return 0};
+            const cmp=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]-y[i];}return 0;};
             const src='$SRC_VERSION', latest='$LATEST_VERSION';
             if (cmp(src, latest) > 0) console.log(src);
             else { const p=latest.split('.').map(Number); p[2]++; console.log(p.join('.')); }
@@ -109,11 +113,12 @@ jobs:
 
       - name: Skip notice when secret is missing (scheduled run)
         if: steps.secret.outputs.present != 'true'
-        run: echo "::warning::SOURCE_TOKEN secret not set yet; automatic release is waiting for the one-time owner setup. Nothing was built or published."
+        run: echo "::warning::SOURCE_TOKEN secret not set yet; automatic release is waiting for the one-time owner setup. Nothing built."
 
       - uses: pnpm/action-setup@v4
         if: steps.decide.outputs.build == 'true'
         with: { version: 9.15.9 }
+
       - uses: actions/setup-node@v4
         if: steps.decide.outputs.build == 'true'
         with: { node-version: 22, cache: pnpm, cache-dependency-path: source/pnpm-lock.yaml }
@@ -125,13 +130,13 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --filter @molido/db exec prisma generate
           pnpm --filter @molido/db exec prisma migrate deploy
-          printf 'DATABASE_URL=%s\nJWT_SECRET=%s\nNODE_ENV=test\nRATE_LIMIT_PER_MINUTE=100000\nAUTH_RATE_LIMIT_PER_MINUTE=10000\n' "$DATABASE_URL" "$JWT_SECRET" > .env.test
+          printf 'DATABASE_URL=%s\nJWT_SECRET=%s\nNODE_ENV=test\nRATE_LIMIT_PER_MINUTE=100000\nAUTH_RATE_LIMIT_PER_MINUTE=10000\n' "$DATABASE_URL" "$JWT_SECRET" | tee .env > .env.test
           pnpm typecheck
           pnpm build
           pnpm --filter @molido/contracts test
           pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium
           pnpm --filter @molido/api test
-          cd desktop && npm install --no-audit --no-fund && npm test
+          cd desktop && npm install --ignore-scripts --no-audit --no-fund && npm test
 
   build-publish:
     name: Build installer and publish release
@@ -161,13 +166,14 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with: { version: 9.15.9 }
+
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: source/pnpm-lock.yaml }
 
       - name: Stamp release version
         shell: pwsh
         run: |
-          node -e "const fs=require('fs');const p='source/desktop/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.env.VERSION;fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n')"
+          node -e "const fs=require('fs');const p='source/desktop/package.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.env.VERSION;fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
           Write-Host "Building version $env:VERSION"
 
       - name: Install workspace dependencies
@@ -218,13 +224,11 @@ jobs:
         run: |
           $notes = @"
           # مولیدو رستوران و کافه $env:VERSION
-
-          نصب ویندوزی مولیدو رستوران: صندوق، آشپزخانه، انبار و بهای تمام‌شده، حسابداری، منوی QR و باشگاه مشتریان؛ فارسی و راست‌چین، در سه نسخه پایه، حرفه‌ای و سازمانی.
-
+          نصب ویندوزی مولیدو رستوران: صندوق، آشپزخانه، انبار و بهای تمام‌شده، حسابداری، منوی QR و باشگاه مشتریان، با به‌روزرسانی خودکار و پشتیبانی راست‌چین.
           - دانلود: molido-restaurant-setup-$env:VERSION.exe
           - SHA256: $env:EXE_SHA256
           - به‌روزرسانی خودکار فعال است؛ برنامه نسخه تازه را بررسی می‌کند و با تأیید شما دانلود و نصب می‌کند.
-          - نصاب فعلاً بدون امضای دیجیتال است؛ اگر ویندوز هشدار SmartScreen نشان داد، More info و سپس Run anyway را بزنید.
+          - نصاب فعلاً بدون امضای دیجیتال است؛ اگر ویندوز هشدار SmartScreen نشان داد، More info و سپس Run anyway را انتخاب کنید.
           "@
           $notes | Out-File -Encoding utf8 release-notes.md
           gh release create "v$env:VERSION" `
@@ -240,19 +244,128 @@ jobs:
         shell: pwsh
         run: |
           node -e "
-            const fs=require('fs');
-            const v=process.env.VERSION;
-            const url='https://github.com/hidooch980/molido-restaurant-releases/releases/download/v'+v+'/molido-restaurant-setup-'+v+'.exe';
-            let html=fs.readFileSync('releases/docs/index.html','utf8');
-            html=html.replace(/https:\/\/github\.com\/hidooch980\/molido-restaurant-releases\/releases\/download\/v[0-9.]+\/molido-restaurant-setup-[0-9.]+\.exe/g, url);
-            const fa=v.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
-            html=html.replace(/دانلود مستقیم نسخه [۰-۹.]+ ویندوز/g, 'دانلود مستقیم نسخه '+fa+' ویندوز');
-            fs.writeFileSync('releases/docs/index.html', html);
-            fs.writeFileSync('releases/.release-state.json', JSON.stringify({lastBuiltSha:process.env.SOURCE_SHA,lastVersion:v},null,2)+'\n');
+          const fs=require('fs');
+          const v=process.env.VERSION;
+          const url='https://github.com/hidooch980/molido-restaurant-releases/releases/download/v'+v+'/molido-restaurant-setup-'+v+'.exe';
+          let html=fs.readFileSync('releases/docs/index.html','utf8');
+          html=html.replace(/https:\/\/github\.com\/hidooch980\/molido-restaurant-releases\/releases\/download\/v[0-9.]+\/molido-restaurant-setup-[0-9.]+\.exe/g, url);
+          const fa=v.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+          html=html.replace(/دانلود مستقیم نسخه [۰-۹.]+ ویندوز/g, 'دانلود مستقیم نسخه '+fa+' ویندوز');
+          let seen=0;
+          html=html.replace(/نسخه عمومی فعلی: [۰-۹.]+/g, (m)=>{ seen++; return seen===2 ? 'نسخه عمومی فعلی: '+fa : m; });
+          fs.writeFileSync('releases/docs/index.html', html);
+          fs.writeFileSync('releases/.release-state.json', JSON.stringify({lastBuiltSha:process.env.SOURCE_SHA, version:v}, null, 2)+'\n');
           "
           cd releases
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/index.html .release-state.json
           git commit -m "Release $env:VERSION: direct download link and state"
+          git push
+
+  guide:
+    name: Regenerate guide with real screenshots and publish on website
+    needs: [verify, build-publish]
+    if: >-
+      always() && needs.verify.result == 'success' &&
+      ((needs.verify.outputs.build == 'true' && needs.build-publish.result == 'success') ||
+       inputs.guide == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: molido
+          POSTGRES_PASSWORD: molido_ci_only
+          POSTGRES_DB: molido_guide
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U molido -d molido_guide"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://molido:molido_ci_only@localhost:5433/molido_guide?schema=public
+      JWT_SECRET: ci-only-secret-at-least-32-characters-long
+      NODE_ENV: development
+      CHECKPOINT_DISABLE: "1"
+      RATE_LIMIT_PER_MINUTE: "100000"
+      AUTH_RATE_LIMIT_PER_MINUTE: "10000"
+      SCHEDULER_ENABLED: "false"
+    steps:
+      - name: Checkout releases repo
+        uses: actions/checkout@v4
+        with:
+          path: releases
+
+      - name: Checkout private source (read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: hidooch980/MOLIDO_RESTAURANT_CAFE
+          ref: main
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Resolve guide version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.verify.outputs.build }}
+          BUILD_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$BUILD" = "true" ]; then VERSION="$BUILD_VERSION";
+          else VERSION="$(gh release view --repo hidooch980/molido-restaurant-releases --json tagName -q .tagName)"; VERSION="${VERSION#v}"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Guide version: $VERSION"
+
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.15.9 }
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: source/pnpm-lock.yaml }
+
+      - name: Install, migrate, seed disposable database
+        working-directory: source
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --filter @molido/db exec prisma generate
+          pnpm --filter @molido/db exec prisma migrate deploy
+          (cd packages/db && ./node_modules/.bin/tsx prisma/seed.ts > /tmp/seed.log 2>&1)
+          pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium
+
+      - name: Run app and capture real screenshots, build guide HTML and PDF
+        env:
+          GUIDE_VERSION: ${{ steps.ver.outputs.version }}
+          GUIDE_CAPTURE: "1"
+        run: |
+          set -euo pipefail
+          export GUIDE_SHOTS_DIR="$PWD/guide-shots"
+          export GUIDE_OUT_DIR="$PWD/releases/docs"
+          GUIDE_PASSWORD="$(grep -o "hashPassword('[^']*')" source/packages/db/prisma/seed.ts | sed "s/hashPassword('//;s/')//")"
+          echo "::add-mask::$GUIDE_PASSWORD"
+          export GUIDE_PASSWORD
+          (cd source/apps/api && API_PORT=3001 ./node_modules/.bin/tsx src/server.ts > /tmp/api.log 2>&1 &)
+          (cd source/apps/pos && POS_PORT=3010 ./node_modules/.bin/tsx src/server.ts > /tmp/pos.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3010/ > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:3010/ > /dev/null
+          sleep 5
+          mkdir -p source/scripts/guide
+          cp releases/guide/capture.mjs releases/guide/generate-guide.mjs releases/guide/guide-template.html source/scripts/guide/
+          cd source
+          node scripts/guide/generate-guide.mjs
+          ls -la "$GUIDE_OUT_DIR"/molido-restaurant-guide-fa.html "$GUIDE_OUT_DIR"/molido-restaurant-guide-fa.pdf
+
+      - name: Publish guide on website
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd releases
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/molido-restaurant-guide-fa.html docs/molido-restaurant-guide-fa.pdf
+          if git diff --cached --quiet; then echo "Guide unchanged"; exit 0; fi
+          git commit -m "Guide: update to $VERSION with real screenshots"
           git push
