@@ -154,6 +154,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: releases
+          fetch-depth: 0
 
       - name: Checkout private source (read-only token)
         uses: actions/checkout@v4
@@ -261,7 +262,19 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/index.html .release-state.json
           git commit -m "Release $env:VERSION: direct download link and state"
-          git push
+          # Another commit may land on main while the installer builds.
+          # Rebase onto it and retry instead of failing the release job.
+          $pushed = $false
+          foreach ($attempt in 1..5) {
+            git push origin HEAD:main
+            if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
+            if ($attempt -eq 5) { break }
+            Write-Host "Push rejected (attempt $attempt); rebasing onto latest main and retrying"
+            git pull --rebase origin main
+            if ($LASTEXITCODE -ne 0) { throw "git pull --rebase failed; resolve the conflict manually" }
+            Start-Sleep -Seconds (5 * $attempt)
+          }
+          if (-not $pushed) { throw "Could not push website/state update after 5 attempts" }
 
   guide:
     name: Regenerate guide with real screenshots and publish on website
@@ -296,6 +309,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: releases
+          fetch-depth: 0
 
       - name: Checkout private source (read-only token)
         uses: actions/checkout@v4
@@ -368,4 +382,17 @@ jobs:
           git add docs/molido-restaurant-guide-fa.html docs/molido-restaurant-guide-fa.pdf
           if git diff --cached --quiet; then echo "Guide unchanged"; exit 0; fi
           git commit -m "Guide: update to $VERSION with real screenshots"
-          git push
+          # Another commit may land on main while screenshots are captured.
+          # Rebase onto it and retry instead of failing the guide job.
+          pushed=false
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:main; then pushed=true; break; fi
+            if [ "$attempt" -eq 5 ]; then break; fi
+            echo "Push rejected (attempt $attempt); rebasing onto latest main and retrying"
+            git pull --rebase origin main
+            sleep $((5 * attempt))
+          done
+          if [ "$pushed" != "true" ]; then
+            echo "::error::Could not push guide update after 5 attempts"
+            exit 1
+          fi
