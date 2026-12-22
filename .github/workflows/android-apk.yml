@@ -54,13 +54,13 @@ jobs:
           echo "Release $TAG version $VERSION code $CODE"
           APP=source/mobile/android-app
           test -f "$APP/AndroidManifest.xml"
-          test -f "$APP/java/ir/molido/restaurant/MainActivity.java"
+          test -f "$APP/src/ir/molido/restaurant/MainActivity.java"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BT="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)"
           ANDROID_JAR="$(ls "$SDK"/platforms/android-*/android.jar | sort -V | tail -1)"
           echo "SDK $SDK build-tools $BT jar $ANDROID_JAR"
           mkdir -p build/classes build/dex
-          javac -source 8 -target 8 -cp "$ANDROID_JAR" -d build/classes "$APP"/java/ir/molido/restaurant/MainActivity.java
+          javac -source 8 -target 8 -cp "$ANDROID_JAR" -d build/classes "$APP"/src/ir/molido/restaurant/MainActivity.java
           "$BT/d8" --release --min-api 24 --lib "$ANDROID_JAR" --output build/dex.zip $(find build/classes -name '*.class')
           (cd build/dex && unzip -o ../dex.zip >/dev/null)
           "$BT/aapt2" link -o build/unsigned.apk -I "$ANDROID_JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version 24 --target-sdk-version 34 --version-code "$CODE" --version-name "$VERSION"
