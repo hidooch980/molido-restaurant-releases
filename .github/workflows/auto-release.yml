@@ -276,6 +276,21 @@ jobs:
           }
           if (-not $pushed) { throw "Could not push website/state update after 5 attempts" }
 
+      # صفحهٔ دانلود یکپارچه (hidooch980/molido-releases docs/index.html) در مخزن دیگری است
+      # و GITHUB_TOKEN این مخزن به آن دسترسی ندارد. اگر secret ‏UNIFIED_PAGE_TOKEN
+      # (PAT با contents:write روی molido-releases) تنظیم شده باشد، بخش رستوران آن صفحه
+      # همین‌جا به‌روز می‌شود؛ وگرنه workflow همگام‌سازی زمان‌بندی‌شده در molido-releases.
+      - name: Update restaurant links on the unified download page (molido-releases)
+        shell: pwsh
+        env:
+          UNIFIED_PAGE_TOKEN: ${{ secrets.UNIFIED_PAGE_TOKEN }}
+        run: |
+          if (-not $env:UNIFIED_PAGE_TOKEN) {
+            Write-Host "::warning::UNIFIED_PAGE_TOKEN not set; unified page relies on the scheduled sync in molido-releases"
+            exit 0
+          }
+          bash releases/tools/update-unified-page.sh
+
   guide:
     name: Regenerate guide with real screenshots and publish on website
     needs: [verify, build-publish]

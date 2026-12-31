@@ -68,3 +68,14 @@ jobs:
           git commit -m "website: sync qrcode.js for Android download QR"
           git pull --rebase origin main
           git push origin HEAD:main
+      - name: Update restaurant APK link on the unified download page (molido-releases)
+        shell: bash
+        env:
+          UNIFIED_PAGE_TOKEN: ${{ secrets.UNIFIED_PAGE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${UNIFIED_PAGE_TOKEN:-}" ]; then
+            echo "::warning::UNIFIED_PAGE_TOKEN not set; unified page relies on the scheduled sync in molido-releases"
+            exit 0
+          fi
+          bash tools/update-unified-page.sh
