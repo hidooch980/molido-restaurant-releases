@@ -42,6 +42,13 @@ jobs:
           persist-credentials: false
       - name: Simulate in-place update (same key, higher versionCode)
         shell: bash
+        env:
+          # The simulation uses its own disposable key; the actual release APK
+          # is still signed with the permanent release key in the next step.
+          ANDROID_KEYSTORE_BASE64: ""
+          ANDROID_KEYSTORE_PASSWORD: ""
+          ANDROID_KEY_ALIAS: ""
+          ANDROID_KEY_PASSWORD: ""
         run: bash source/mobile/android-app/test-update.sh
       - name: Build APK and attach to release
         shell: bash
@@ -54,6 +61,7 @@ jobs:
           echo "Release $TAG version $VERSION code $CODE"
           bash source/mobile/android-app/build-apk.sh "$VERSION" "$CODE" molido-restaurant-android.apk | tee build.log
           grep SIGNING_MODE build.log >> "$GITHUB_STEP_SUMMARY" || true
+          grep -qx 'SIGNING_MODE=release' build.log || { echo "Permanent release signing required; refusing to upload APK" >&2; exit 1; }
           ls -lh molido-restaurant-android.apk
           gh release upload "$TAG" molido-restaurant-android.apk --clobber
       - name: Sync QR library to website
